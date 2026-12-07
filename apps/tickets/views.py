@@ -403,8 +403,30 @@ class TicketReportsView(TechnicianRequiredMixin, View):
         def completion_at(ticket):
             return ticket.closed_at or ticket.resolved_at
 
+        # Metricas de conclusao (finalizadas, SLA, tempo medio) usam a data de
+        # CONCLUSAO dentro do periodo filtrado, nao a data de abertura: assim um
+        # chamado aberto antes do periodo mas fechado dentro dele conta aqui, e um
+        # chamado aberto no periodo mas ainda em aberto nao infla a taxa de SLA.
+        completed_qs = Ticket.objects.select_related(
+            'location', 'requester', 'assigned_to'
+        ).prefetch_related('time_entries').filter(
+            is_hidden=False,
+            status__in=completed_statuses,
+        ).filter(
+            Q(resolved_at__date__gte=date_from, resolved_at__date__lte=date_to)
+            | Q(closed_at__date__gte=date_from, closed_at__date__lte=date_to)
+        )
+        if area:
+            completed_qs = completed_qs.filter(area=area)
+        if location_id:
+            completed_qs = completed_qs.filter(location_id=location_id)
+        if priority:
+            completed_qs = completed_qs.filter(priority=priority)
+        if status:
+            completed_qs = completed_qs.filter(status=status)
+
         open_count = sum(1 for ticket in tickets if ticket.status == Ticket.OPEN)
-        completed_tickets = [ticket for ticket in tickets if ticket.status in completed_statuses]
+        completed_tickets = list(completed_qs)
         completed_count = len(completed_tickets)
         waiting_count = sum(1 for ticket in tickets if ticket.status == Ticket.WAITING)
         in_progress_count = sum(1 for ticket in tickets if ticket.status == Ticket.IN_PROGRESS)
